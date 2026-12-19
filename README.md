@@ -8,7 +8,9 @@ A local, DIY alternative to tools like Wispr Flow.
 
 - **Push-to-talk with fn**: hold to record, release to transcribe and paste. fn combos (fn+arrows, fn+F-keys) keep working as normal.
 - **Fully local and offline**: Parakeet for speech-to-text and Qwen3 for cleanup, both running with [MLX](https://github.com/ml-explore/mlx).
-- **Your words, verbatim**: the cleanup only fixes punctuation and casing and removes fillers, stutters, and explicit self-corrections. It never rephrases, swaps synonyms, or fixes grammar.
+- **Your words, verbatim**: the cleanup fixes punctuation and casing, removes fillers, stutters, false starts, and explicit self-corrections, and fixes obvious mis-hearings (there -> they're). It is told never to rephrase, swap synonyms, or fix grammar, and output with too many new words is discarded.
+- **Written-form formatting**: numbers, times, dates, emails, and URLs are written the usual way ("twenty five percent" -> 25%), and spoken lists become numbered lists.
+- **Spoken line breaks**: say "new line" or "new paragraph".
 - **Selectable tone**: `formal` or `casual` formatting, switchable live.
 - **Custom dictionary**: names, jargon, and forced replacements, hot-reloaded.
 - **Swappable models**: change the ASR or cleanup model with one line or an environment variable.
@@ -20,7 +22,7 @@ A local, DIY alternative to tools like Wispr Flow.
 ```
 hold fn -> record mic -> release fn
         -> ASR model (Parakeet) transcribes audio
-        -> dictionary replacements applied
+        -> dictionary replacements applied, spoken line breaks converted
         -> LLM (Qwen3) formats the text in the chosen tone, keeping your wording
         -> dictionary replacements applied again
         -> text is pasted at the cursor (Cmd+V)
@@ -129,7 +131,7 @@ Wait for the `ready in X.Xs` line. Nothing responds to fn until it appears. Then
 2. **Hold fn**, speak, **release fn**. The cleaned text is pasted at the cursor after a moment.
 3. Stop with **Ctrl+C**, or let it exit after the idle timeout.
 
-The orange microphone indicator in the menu bar is only on while fn is held. The mic is closed at all other times.
+The orange microphone indicator in the menu bar is on while fn is held and for about 0.25 s after release, so the last word isn't cut off. The mic is closed at all other times.
 
 Optional shell alias:
 
@@ -142,7 +144,9 @@ alias dictate='cd ~/path/to/<your-repo> && source .venv/bin/activate && python d
 - **Clipboard:** text is inserted with `pbcopy` + Cmd+V, so it appears instantly but **overwrites your clipboard** with the dictated text.
 - **Accidental taps:** recordings shorter than ~0.3 s are ignored.
 - **fn as a modifier:** if you press another key while holding fn (e.g. fn+arrow), the audio recorded up to that key press is discarded. Recording continues while fn stays held, so if you keep holding fn for more than ~0.3 s after the last key press, that audio is still transcribed and pasted. Release fn promptly after a fn combo.
-- **Fallback:** if the LLM output looks off-task or truncated, the raw transcript is pasted instead.
+- **Line breaks:** "new line" and "new paragraph" become line breaks, except where the neighbouring words suggest ordinary speech ("a new line of shoes"). To tune this, edit `BREAK_NOT_AFTER` and `BREAK_NOT_BEFORE` in `dictate.py`.
+- **Fallback:** if the LLM output looks off-task, truncated, or reworded, the raw transcript (with dictionary replacements and line breaks applied) is pasted instead.
+- **Debugging:** run `DEBUG=1 python dictate.py` to print the raw and cleaned text of each dictation, and whether the fallback was used. This prints what you dictate to the terminal.
 - **Secure input fields** (e.g. password boxes) block synthetic keystrokes, so pasting will not work there.
 
 ## Project layout
@@ -163,7 +167,7 @@ Both files are optional and re-read automatically, so you can edit them while th
 
 ## Tone
 
-The tone controls **formatting only**. In every tone your wording is kept exactly as spoken: no rephrasing, no synonyms, no grammar fixes, and contractions and slang stay as you said them.
+The tone controls **formatting only**. In every tone your wording is kept as spoken, apart from the cleanup listed under Features: no rephrasing, no synonyms, no grammar fixes, and contractions and slang stay as you said them.
 
 | Tone | Effect |
 |---|---|
@@ -179,7 +183,7 @@ Set the tone in either of two ways:
   ```
 - **Startup default:** `TONE=formal python dictate.py`. Used when `tone.txt` is missing or invalid.
 
-To add or edit tones, change the `TONES` dictionary in `dictate.py`. Keep tone instructions about formatting: an instruction that asks for different wording conflicts with the cleanup prompt. If a small model still rewords your text, try a larger LLM (see "Changing the models").
+To add or edit tones, change the `TONES` dictionary in `dictate.py`. For `casual`, the trailing period is removed in code from single-line messages of up to 20 words (`CASUAL_SHORT`). Keep tone instructions about formatting: an instruction that asks for different wording conflicts with the cleanup prompt. If a small model still rewords your text, try a larger LLM (see "Changing the models").
 
 ## Custom dictionary
 
@@ -302,10 +306,12 @@ To verify it's running offline:
 | Tone | `tone.txt` or `TONE` env var | `casual` |
 | Custom dictionary | `dictionary.txt` or `DICTIONARY` env var | none |
 | Idle timeout before auto-exit | `IDLE_TIMEOUT` in `dictate.py` | 30 min |
-| Cleanup instructions | `SYSTEM` in `dictate.py` | Fix punctuation/casing; remove fillers, stutters, and explicit self-corrections; never change wording |
-| Cleanup examples | `FEWSHOT` in `dictate.py` | 4 raw -> formatted pairs that show wording kept verbatim |
+| Cleanup instructions | `SYSTEM` in `dictate.py` | Fix punctuation/casing and obvious mis-hearings; remove fillers, stutters, false starts, and self-corrections; write numbers, emails, and lists in standard form; never rephrase |
+| Cleanup examples | `FEWSHOT` in `dictate.py` | 12 raw -> formatted pairs, each showing an allowed change with the other wording kept |
 | Dictionary terms sent to the LLM | `MAX_DICT_TERMS_IN_PROMPT` in `dictate.py` | 200 |
-| Minimum recording length | `SR * 0.3` in `stop()` | 0.3 s |
+| Minimum recording length | `0.3` in `stop()` | 0.3 s |
+| Extra recording after fn is released | `TAIL` in `dictate.py` | 0.25 s |
+| Print raw and cleaned text | `DEBUG=1` env var | off |
 
 To change cleanup behavior (for example, to keep fillers or format output differently), edit both `SYSTEM` and `FEWSHOT`. The examples are sent to the LLM as earlier conversation turns, and small models follow them closely: if `SYSTEM` says to keep fillers but the examples remove them, the examples usually win.
 
